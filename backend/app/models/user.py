@@ -1,6 +1,8 @@
-from app import db, bcrypt
 from datetime import datetime
+
 from sqlalchemy import Enum
+
+from app.extensions import bcrypt, db
 
 
 class User(db.Model):
@@ -18,6 +20,8 @@ class User(db.Model):
         nullable=False, default='employee'
         )
     is_active = db.Column(db.Boolean, default=True)
+    # Incremented on logout so all tokens issued before logout are rejected.
+    token_version = db.Column(db.Integer, default=0, nullable=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 

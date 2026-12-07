@@ -1,5 +1,6 @@
-from app import db
 from datetime import datetime
+
+from app.extensions import db
 
 class LessonProgress(db.Model):
     __tablename__ = 'lesson_progress'

@@ -1,61 +1,74 @@
+"""Reusable route decorators."""
+
 from functools import wraps
-from flask import jsonify
+
+from flask import g, request
 from flask_jwt_extended import get_jwt_identity, verify_jwt_in_request
+
 from app.models.user import User
+from app.utils.responses import error_response
 
 
 def role_required(*allowed_roles):
-    """
-    Decorators to check if the user has one of the allowed roles.
+    """Require a valid JWT whose user has one of the allowed roles."""
 
-    Usage:
-        @role_required('admin', 'manager')
-            def some_protected_route():
-    
-    """
     def decorator(fn):
         @wraps(fn)
         def wrapper(*args, **kwargs):
-            verify_jwt_in_request() # Verify that the JWT is present and valid
-            current_user_id = get_jwt_identity()  # Get the user ID from the JWT
+            verify_jwt_in_request()
             try:
-                current_user_id_int = int(current_user_id)
+                user_id = int(get_jwt_identity())
             except (TypeError, ValueError):
-                return jsonify({"error": "Invalid token subject"}), 401
-            user = User.query.get(current_user_id_int)
-            # Check if user exists and is active
+                return error_response("Invalid token subject", status_code=401)
+
+            user = User.query.get(user_id)
             if not user or not user.is_active:
-                return jsonify({"error": "User not found or inactive"}), 403
-            # Check if user has one of the allowed roles
+                return error_response("User not found or inactive", status_code=403)
             if user.role not in allowed_roles:
-                return jsonify({
-                    "error": f'Access denied. Required role: {", ".join(allowed_roles)}'
-                }), 403
+                return error_response(
+                    f'Access denied. Required role: {", ".join(allowed_roles)}',
+                    status_code=403,
+                    code="forbidden",
+                )
             return fn(*args, **kwargs)
+
         return wrapper
+
     return decorator
 
-def get_current_user():
-    """
-    Helper function to get the current authenticated user.
-    """
-    try:
-        current_user_id = get_jwt_identity()
-        try:
-            current_user_id_int = int(current_user_id)
-        except (TypeError, ValueError):
-            return None
-        user = User.query.get(current_user_id_int)
-        return user
-    except Exception as e:
-        print(f"DEBUG ERROR in get_current_user: {e}")  # ✅ DEBUG
-        raise
 
-def same_company_required(fn):
-    """Decorator to ensure the user can only access resources from their own company."""
-    @wraps(fn)
-    def wrapper(*args, **kwargs):
-        verify_jwt_in_request()
-        user = get_current_user()
-        return fn(*args, **kwargs)
-    return wrapper
+def get_current_user():
+    """Return the user referenced by the current JWT, or None."""
+    try:
+        user_id = int(get_jwt_identity())
+    except (TypeError, ValueError):
+        return None
+    return User.query.get(user_id)
+
+
+def validate(schema):
+    """Validate request JSON with a Marshmallow schema before the view runs.
+
+    The cleaned payload is stored in Flask's ``g`` object and can be read with
+    :func:`validated_data`.
+    """
+
+    def decorator(fn):
+        @wraps(fn)
+        def wrapper(*args, **kwargs):
+            payload = request.get_json(silent=True) or {}
+            g.raw_payload = payload
+            g.validated_data = schema.load(payload)
+            return fn(*args, **kwargs)
+
+        return wrapper
+
+    return decorator
+
+
+def validated_data():
+    """Return the payload cleaned by :func:`validate`."""
+    return getattr(g, "validated_data", {})
+
+
+__all__ = ["get_current_user", "role_required", "validate", "validated_data"]

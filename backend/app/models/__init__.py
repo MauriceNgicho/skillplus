@@ -5,4 +5,11 @@ from app.models.lesson import Lesson
 from app.models.lesson_progress import LessonProgress
 from app.models.user import User
 
-__all__ = ['Company', 'Course', 'Enrollment', 'Lesson', 'LessonProgress', 'User']
+__all__ = [
+    'Company',
+    'Course',
+    'Enrollment',
+    'Lesson',
+    'LessonProgress',
+    'User',
+]

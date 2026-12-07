@@ -229,6 +229,12 @@ def employee_token(client, employee_user):
 
 
 @pytest.fixture(scope='function')
+def other_company_token(client, other_company_user):
+    """Get auth token for a user from another company."""
+    return get_auth_token(client, 'user@anotherco.com', 'password123')
+
+
+@pytest.fixture(scope='function')
 def auth_headers(admin_token):
     """Get authorization headers with admin token."""
     return {'Authorization': f'Bearer {admin_token}'}

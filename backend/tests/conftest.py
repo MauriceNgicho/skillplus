@@ -205,9 +205,8 @@ def get_auth_token(client, email, password):
         '/api/auth/login',
         json={'email': email, 'password': password}
     )
-    if response.status_code == 200:
-        return response.json['access_token']
-    return None
+    assert response.status_code == 200, response.json
+    return response.json['access_token']
 
 
 @pytest.fixture(scope='function')

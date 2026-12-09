@@ -4,7 +4,7 @@ from app.extensions import db
 from app.models.user import User
 
 
-@pytest.mark.auth
+@pytest.mark.auth # Label for authentication-related tests
 class TestRegistration:
     """Test user registration endpoint."""
     

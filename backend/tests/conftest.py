@@ -205,9 +205,8 @@ def get_auth_token(client, email, password):
         '/api/auth/login',
         json={'email': email, 'password': password}
     )
-    if response.status_code == 200:
-        return response.json['access_token']
-    return None
+    assert response.status_code == 200, response.json
+    return response.json['access_token']
 
 
 @pytest.fixture(scope='function')
@@ -226,6 +225,12 @@ def manager_token(client, manager_user):
 def employee_token(client, employee_user):
     """Get auth token for employee user."""
     return get_auth_token(client, 'employee@testco.com', 'employee123')
+
+
+@pytest.fixture(scope='function')
+def other_company_token(client, other_company_user):
+    """Get auth token for a user from another company."""
+    return get_auth_token(client, 'user@anotherco.com', 'password123')
 
 
 @pytest.fixture(scope='function')

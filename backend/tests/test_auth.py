@@ -1,8 +1,10 @@
 import pytest
+
+from app.extensions import db
 from app.models.user import User
 
 
-@pytest.mark.auth
+@pytest.mark.auth # Label for authentication-related tests
 class TestRegistration:
     """Test user registration endpoint."""
     
@@ -230,3 +232,283 @@ class TestTokenRefresh:
         
         # Should fail because we're using access token not refresh token
         assert response.status_code == 422
+
+
+@pytest.mark.auth
+class TestRegistrationRoleRestriction:
+    """Privileged roles must not be creatable through public registration."""
+
+    @pytest.mark.parametrize('role', ['manager', 'admin'])
+    def test_register_privileged_role_is_forbidden(self, client, company, role):
+        response = client.post('/api/auth/register', json={
+            'company_id': company.id,
+            'email': f'{role}@testco.com',
+            'password': 'password123',
+            'first_name': role.title(),
+            'last_name': 'User',
+            'role': role,
+        })
+
+        assert response.status_code == 403
+        assert 'only employees' in response.json['error'].lower()
+        assert User.query.filter_by(email=f'{role}@testco.com').first() is None
+
+
+@pytest.mark.auth
+class TestPasswordManagement:
+    """Test the change-password endpoint."""
+
+    def test_change_password_and_login_with_new_password(self, client, employee_token):
+        headers = {'Authorization': f'Bearer {employee_token}'}
+        response = client.post('/api/auth/change-password', headers=headers, json={
+            'current_password': 'employee123',
+            'new_password': 'newemployee123',
+        })
+
+        assert response.status_code == 200
+
+        login = client.post('/api/auth/login', json={
+            'email': 'employee@testco.com',
+            'password': 'newemployee123',
+        })
+        assert login.status_code == 200
+
+    def test_change_password_with_wrong_current_password(self, client, employee_token):
+        headers = {'Authorization': f'Bearer {employee_token}'}
+        response = client.post('/api/auth/change-password', headers=headers, json={
+            'current_password': 'wrongpassword',
+            'new_password': 'newemployee123',
+        })
+
+        assert response.status_code == 401
+        assert 'incorrect' in response.json['error'].lower()
+
+    def test_new_password_must_differ(self, client, employee_token):
+        headers = {'Authorization': f'Bearer {employee_token}'}
+        response = client.post('/api/auth/change-password', headers=headers, json={
+            'current_password': 'employee123',
+            'new_password': 'employee123',
+        })
+
+        assert response.status_code == 400
+        assert 'new_password' in response.json['error'].lower()
+
+
+@pytest.mark.auth
+class TestCheckEmail:
+    """Test company-scoped email availability checks."""
+
+    def test_existing_email(self, client, company, employee_user):
+        response = client.post('/api/auth/check-email', json={
+            'company_id': company.id,
+            'email': employee_user.email,
+        })
+
+        assert response.status_code == 200
+        assert response.json['exists'] is True
+
+    def test_email_in_another_company_is_available(self, client, another_company, employee_user):
+        response = client.post('/api/auth/check-email', json={
+            'company_id': another_company.id,
+            'email': employee_user.email,
+        })
+
+        assert response.status_code == 200
+        assert response.json['exists'] is False
+
+
+@pytest.mark.auth
+class TestHybridLoginScoping:
+    """Email-only login works until an email is shared across companies."""
+
+    @staticmethod
+    def create_duplicate_user(company, email, password):
+        user = User(
+            company_id=company.id,
+            email=email,
+            first_name='Duplicate',
+            last_name='Email',
+            role='employee',
+            is_active=True,
+        )
+        user.set_password(password)
+        db.session.add(user)
+        db.session.commit()
+        return user
+
+    def test_duplicate_email_requires_company_identifier(
+        self, client, company, another_company, employee_user
+    ):
+        self.create_duplicate_user(
+            another_company, 'employee@testco.com', 'otherpass123'
+        )
+
+        response = client.post('/api/auth/login', json={
+            'email': 'employee@testco.com',
+            'password': 'employee123',
+        })
+
+        assert response.status_code == 400
+        assert response.json['code'] == 'ambiguous_email'
+        assert 'company identifier' in response.json['error'].lower()
+
+    def test_company_id_scope_resolves_duplicate_email(
+        self, client, company, another_company, employee_user
+    ):
+        self.create_duplicate_user(
+            another_company, 'employee@testco.com', 'otherpass123'
+        )
+
+        response = client.post('/api/auth/login', json={
+            'email': 'employee@testco.com',
+            'password': 'employee123',
+            'company_id': company.id,
+        })
+
+        assert response.status_code == 200
+        assert response.json['user']['company_id'] == company.id
+
+    def test_subdomain_scope_resolves_duplicate_email(
+        self, client, company, another_company, employee_user
+    ):
+        self.create_duplicate_user(
+            another_company, 'employee@testco.com', 'otherpass123'
+        )
+
+        response = client.post('/api/auth/login', json={
+            'email': 'employee@testco.com',
+            'password': 'employee123',
+            'subdomain': company.subdomain.upper(),
+        })
+
+        assert response.status_code == 200
+        assert response.json['user']['company_id'] == company.id
+
+    def test_wrong_company_scope_fails(
+        self, client, company, another_company, employee_user
+    ):
+        self.create_duplicate_user(
+            another_company, 'employee@testco.com', 'otherpass123'
+        )
+
+        response = client.post('/api/auth/login', json={
+            'email': 'employee@testco.com',
+            'password': 'employee123',
+            'company_id': another_company.id,
+        })
+
+        assert response.status_code == 401
+        assert 'invalid' in response.json['error'].lower()
+
+
+@pytest.mark.auth
+class TestTokenRevocation:
+    """Logout invalidates every token issued before it."""
+
+    @staticmethod
+    def login(client):
+        return client.post('/api/auth/login', json={
+            'email': 'employee@testco.com',
+            'password': 'employee123',
+        }).json
+
+    def test_logout_revokes_access_and_refresh_tokens(self, client, employee_user):
+        tokens = self.login(client)
+        access_headers = {'Authorization': f"Bearer {tokens['access_token']}"}
+        refresh_headers = {'Authorization': f"Bearer {tokens['refresh_token']}"}
+
+        logout = client.post('/api/auth/logout', headers=access_headers)
+        assert logout.status_code == 200
+
+        me = client.get('/api/auth/me', headers=access_headers)
+        assert me.status_code == 401
+        assert me.json['code'] == 'token_revoked'
+
+        refresh = client.post('/api/auth/refresh', headers=refresh_headers)
+        assert refresh.status_code == 401
+        assert refresh.json['code'] == 'token_revoked'
+
+    def test_fresh_login_after_logout_still_works(self, client, employee_user):
+        tokens = self.login(client)
+        access_headers = {'Authorization': f"Bearer {tokens['access_token']}"}
+        client.post('/api/auth/logout', headers=access_headers)
+
+        new_tokens = self.login(client)
+        new_headers = {'Authorization': f"Bearer {new_tokens['access_token']}"}
+        me = client.get('/api/auth/me', headers=new_headers)
+
+        assert me.status_code == 200
+        assert me.json['email'] == employee_user.email
+
+
+@pytest.mark.auth
+class TestAdminUserCreation:
+    """Privileged roles are created by admins, not public registration."""
+
+    def test_admin_can_create_manager_in_own_company(
+        self, client, admin_token, company
+    ):
+        response = client.post('/api/auth/users', headers={
+            'Authorization': f'Bearer {admin_token}'
+        }, json={
+            'company_id': company.id,
+            'email': 'created-manager@testco.com',
+            'password': 'manager123',
+            'first_name': 'Created',
+            'last_name': 'Manager',
+            'role': 'manager',
+        })
+
+        assert response.status_code == 201
+        assert response.json['user']['role'] == 'manager'
+        assert response.json['user']['company_id'] == company.id
+        created = User.query.filter_by(email='created-manager@testco.com').first()
+        assert created is not None
+        assert created.role == 'manager'
+
+    def test_manager_cannot_create_users(self, client, manager_token, company):
+        response = client.post('/api/auth/users', headers={
+            'Authorization': f'Bearer {manager_token}'
+        }, json={
+            'company_id': company.id,
+            'email': 'forbidden@testco.com',
+            'password': 'password123',
+            'first_name': 'Forbidden',
+            'last_name': 'User',
+        })
+
+        assert response.status_code == 403
+        assert User.query.filter_by(email='forbidden@testco.com').first() is None
+
+    def test_admin_cannot_create_user_in_another_company(
+        self, client, admin_token, another_company
+    ):
+        response = client.post('/api/auth/users', headers={
+            'Authorization': f'Bearer {admin_token}'
+        }, json={
+            'company_id': another_company.id,
+            'email': 'cross-company@testco.com',
+            'password': 'password123',
+            'first_name': 'Cross',
+            'last_name': 'Company',
+            'role': 'employee',
+        })
+
+        assert response.status_code == 403
+        assert 'own company' in response.json['error'].lower()
+        assert User.query.filter_by(email='cross-company@testco.com').first() is None
+
+    def test_invalid_role_is_rejected(self, client, admin_token, company):
+        response = client.post('/api/auth/users', headers={
+            'Authorization': f'Bearer {admin_token}'
+        }, json={
+            'company_id': company.id,
+            'email': 'invalid-role@testco.com',
+            'password': 'password123',
+            'first_name': 'Invalid',
+            'last_name': 'Role',
+            'role': 'superuser',
+        })
+
+        assert response.status_code == 400
+        assert 'role' in response.json['error'].lower()

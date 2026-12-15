@@ -9,7 +9,7 @@ import PageTransition from '../../components/common/PageTransition';
 
 function ManagerDashboard() {
   const navigate = useNavigate();
-  const { user } = useAuth();
+  useAuth();
   const { showToast } = useToast();
 
   const [courses, setCourses] = useState([]);

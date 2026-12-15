@@ -1,18 +1,21 @@
 """Authentication and account business logic."""
 
+import secrets
+from datetime import datetime
+
 from flask_jwt_extended import create_access_token, create_refresh_token
 from sqlalchemy import func
 
 from app.constants import ROLE_EMPLOYEE
-from app.extensions import db
+from app.extensions import bcrypt, db
 from app.models.company import Company
 from app.models.user import User
 from app.utils.errors import ApiError
 
 
-def _company_for_new_user(data, requesting_user=None):
-    """Validate the target company for a new user creation request."""
-    if requesting_user is not None and data["company_id"] != requesting_user.company_id:
+def _company_by_id_for_admin(data, requesting_user):
+    """Resolve and validate the target company for admin-created users."""
+    if data["company_id"] != requesting_user.company_id:
         raise ApiError(
             "You can only create users in your own company", status_code=403
         )
@@ -23,6 +26,35 @@ def _company_for_new_user(data, requesting_user=None):
     if not company.is_active:
         raise ApiError("Company is inactive", status_code=403)
     return company
+
+
+def _company_by_subdomain(subdomain):
+    """Resolve a company by its public subdomain."""
+    company = Company.query.filter(
+        func.lower(Company.subdomain) == subdomain.lower()
+    ).first()
+    if company is None:
+        raise ApiError("Company not found", status_code=404)
+    if not company.is_active:
+        raise ApiError("Company is inactive", status_code=403)
+    return company
+
+
+def _generate_join_code(length: int = 6) -> str:
+    """Generate a readable, URL-safe join code."""
+    # Exclude '0', 'O', '1', and 'l' for readability.
+    SAFE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+    return "".join(secrets.choice(SAFE_ALPHABET) for _ in range(length))
+
+
+def _hash_join_code(join_code):
+    return bcrypt.generate_password_hash(join_code).decode("utf-8")
+
+
+def _join_code_matches(company, join_code):
+    if not company.join_code_hash or not join_code:
+        return False
+    return bcrypt.check_password_hash(company.join_code_hash, join_code)
 
 
 def _create_user(data, company):
@@ -59,20 +91,86 @@ def _create_user(data, company):
 
 
 def register_user(data):
-    """Create a new employee account in an existing active company."""
+    """Create a new employee account using a company subdomain + join code."""
     if data["role"] != ROLE_EMPLOYEE:
         raise ApiError(
             "Only employees can self-register", status_code=403, code="forbidden"
         )
 
-    company = _company_for_new_user(data)
+    company = _company_by_subdomain(data["subdomain"])
+    if not company.self_registration_enabled:
+        raise ApiError(
+            "Self-registration is disabled for this company. Contact an administrator.",
+            status_code=403,
+        )
+
+    # When a join code is configured, it is required. When none is configured,
+    # open self-registration remains allowed for backward compatibility.
+    if company.join_code_hash:
+        if not data.get("join_code"):
+            raise ApiError("A company join code is required", status_code=400)
+        if not _join_code_matches(company, data["join_code"]):
+            raise ApiError("Invalid company join code", status_code=403)
+
     return _create_user(data, company)
 
 
 def admin_create_user(data, requesting_user):
     """Create any role in the admin's own company."""
-    company = _company_for_new_user(data, requesting_user)
+    company = _company_by_id_for_admin(data, requesting_user)
     return _create_user(data, company)
+
+
+def get_join_code_status(user):
+    """Return join-code/self-registration status for the admin's company."""
+    company = Company.query.get(user.company_id)
+    if company is None:
+        raise ApiError("Company not found", status_code=404)
+    return {
+        "subdomain": company.subdomain,
+        "self_registration_enabled": company.self_registration_enabled,
+        "has_join_code": company.join_code_hash is not None,
+        "join_code_updated_at": (
+            company.join_code_updated_at.isoformat()
+            if company.join_code_updated_at
+            else None
+        ),
+    }
+
+
+def rotate_join_code(user):
+    """Generate a new join code and enable self-registration."""
+    company = Company.query.get(user.company_id)
+    if company is None:
+        raise ApiError("Company not found", status_code=404)
+
+    join_code = _generate_join_code()
+    company.join_code_hash = _hash_join_code(join_code)
+    company.join_code_updated_at = datetime.utcnow()
+    company.self_registration_enabled = True
+    db.session.commit()
+
+    return {
+        "message": "Join code generated. Share it with employees who need to register.",
+        "join_code": join_code,
+        "self_registration_enabled": True,
+        "join_code_updated_at": company.join_code_updated_at.isoformat(),
+    }, 200
+
+
+def disable_self_registration(user):
+    """Disable public self-registration for the admin's company."""
+    company = Company.query.get(user.company_id)
+    if company is None:
+        raise ApiError("Company not found", status_code=404)
+
+    company.self_registration_enabled = False
+    db.session.commit()
+    return {
+        "message": "Self-registration disabled",
+        "self_registration_enabled": False,
+        "has_join_code": company.join_code_hash is not None,
+    }, 200
 
 
 def _login_candidates(data):
@@ -172,20 +270,30 @@ def change_password(user, data):
 
 def email_exists(data):
     """Check whether an email is already used inside a company."""
+    company = Company.query.filter(
+        func.lower(Company.subdomain) == data["subdomain"].lower()
+    ).first()
+    if company is None:
+        # Keep response shape simple; don't leak company details beyond existence.
+        return {"exists": False, "company_found": False}, 200
+
     exists = (
-        User.query.filter_by(company_id=data["company_id"], email=data["email"]).first()
+        User.query.filter_by(company_id=company.id, email=data["email"]).first()
         is not None
     )
-    return {"exists": exists}, 200
+    return {"exists": exists, "company_found": True}, 200
 
 
 __all__ = [
     "admin_create_user",
     "authenticate_user",
     "change_password",
+    "disable_self_registration",
     "email_exists",
+    "get_join_code_status",
     "get_user_profile",
     "refresh_access_token",
     "register_user",
     "revoke_user_tokens",
+    "rotate_join_code",
 ]

@@ -1,18 +1,17 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '../../hooks/useAuth';
 import { coursesAPI } from '../../api/courses';
-import { useNavigate } from 'react-router-dom';
+import { enrollmentsAPI } from '../../api/enrollments';
 import CourseCard from '../../components/course/CourseCard';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import Navbar from '../../components/layout/Navbar';
 
 function CourseCatalog() {
-  const navigate = useNavigate();
-  // const { user } = useAuth();
-  useAuth(); // Just to ensure user is authenticated, we don't need user info here yet
-  
+  useAuth(); // Ensure user is authenticated
+
   // State
   const [courses, setCourses] = useState([]);
+  const [enrolledCourseIds, setEnrolledCourseIds] = useState(new Set());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
@@ -26,9 +25,15 @@ function CourseCatalog() {
     try {
       setLoading(true);
       setError(null);
-      
-      const data = await coursesAPI.getAllCourses();
-      setCourses(data.courses || []);
+
+      const [coursesData, enrollmentsData] = await Promise.all([
+        coursesAPI.getAllCourses(),
+        enrollmentsAPI.getMyCourses().catch(() => ({ enrollments: [] })),
+      ]);
+
+      setCourses(coursesData.courses || []);
+      const ids = new Set((enrollmentsData.enrollments || []).map((e) => e.course_id));
+      setEnrolledCourseIds(ids);
     } catch (err) {
       setError(err.response?.data?.error || 'Failed to load courses');
       console.error('Error fetching courses:', err);
@@ -103,10 +108,10 @@ function CourseCatalog() {
             
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {filteredCourses.map((course) => (
-                <CourseCard 
-                  key={course.id} 
+                <CourseCard
+                  key={course.id}
                   course={course}
-                  isEnrolled={false} // TODO: Check if user is enrolled
+                  isEnrolled={enrolledCourseIds.has(course.id)}
                 />
               ))}
             </div>

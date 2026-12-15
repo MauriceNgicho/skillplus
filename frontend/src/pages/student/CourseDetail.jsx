@@ -16,7 +16,7 @@ function CourseDetail() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [enrolling, setEnrolling] = useState(false);
-  const [isEnrolled, setIsEnrolled] = useState(false);
+  const [enrollment, setEnrollment] = useState(null);
   const { showToast } = useToast();
 
   useEffect(() => {
@@ -27,12 +27,17 @@ function CourseDetail() {
     try {
       setLoading(true);
       setError(null);
-      
-      const data = await coursesAPI.getCourse(courseId);
-      setCourse(data);
 
-      // TODO: Check if user is enrolled (we'll implement this properly later)
-      setIsEnrolled(false);
+      const [courseData, myCoursesData] = await Promise.all([
+        coursesAPI.getCourse(courseId),
+        enrollmentsAPI.getMyCourses(),
+      ]);
+
+      setCourse(courseData);
+      const currentEnrollment = (myCoursesData.enrollments || []).find(
+        (item) => String(item.course_id) === String(courseId)
+      );
+      setEnrollment(currentEnrollment || null);
     } catch (err) {
       setError(err.response?.data?.error || 'Failed to load course');
       console.error('Error fetching course:', err);
@@ -44,15 +49,21 @@ function CourseDetail() {
   const handleEnroll = async () => {
     try {
       setEnrolling(true);
-      await enrollmentsAPI.enroll(course.id);
-      setIsEnrolled(true);
-      showToast('Successfully enrolled in course!', 'success');
+      const result = await enrollmentsAPI.enroll(course.id);
+      const alreadyEnrolled = (result.already_enrolled || []).length > 0;
+      showToast(
+        alreadyEnrolled ? 'You are already enrolled in this course.' : 'Successfully enrolled in course!',
+        alreadyEnrolled ? 'info' : 'success'
+      );
+      await fetchCourse();
     } catch (err) {
       showToast(err.response?.data?.error || 'Failed to enroll', 'error');
     } finally {
       setEnrolling(false);
     }
   };
+
+  const isEnrolled = Boolean(enrollment);
 
   if (loading) {
     return (
@@ -179,12 +190,26 @@ function CourseDetail() {
 
               {/* Enrollment Action */}
               {isEnrolled ? (
-                <button
-                  onClick={() => navigate(`/courses/${course.id}/learn`)}
-                  className="w-full bg-green-600 text-white py-3 rounded-lg font-semibold hover:bg-green-700 transition mb-4"
-                >
-                  Continue Learning
-                </button>
+                <>
+                  <button
+                    onClick={() => navigate(`/courses/${course.id}/learn`)}
+                    className="w-full bg-green-600 text-white py-3 rounded-lg font-semibold hover:bg-green-700 transition mb-4"
+                  >
+                    Continue Learning
+                  </button>
+                  <div className="mb-4">
+                    <div className="flex justify-between text-sm text-gray-600 mb-1">
+                      <span>Progress</span>
+                      <span>{Math.round(enrollment.progress_percentage || 0)}%</span>
+                    </div>
+                    <div className="w-full bg-gray-200 rounded-full h-2">
+                      <div
+                        className="bg-green-600 h-2 rounded-full transition-all"
+                        style={{ width: `${enrollment.progress_percentage || 0}%` }}
+                      />
+                    </div>
+                  </div>
+                </>
               ) : (
                 <button
                   onClick={handleEnroll}

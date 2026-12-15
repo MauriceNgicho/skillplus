@@ -65,8 +65,9 @@ function CreateCourse() {
         description: formData.description.trim(),
       });
 
+      const courseId = data.course?.id ?? data.id;
       showToast('Course created successfully!', 'success');
-      navigate(`/manager/courses/${data.id}/lessons`);
+      navigate(`/manager/courses/${courseId}/lessons`);
     } catch (err) {
       showToast(err.response?.data?.error || 'Failed to create course', 'error');
     } finally {

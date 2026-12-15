@@ -25,7 +25,7 @@ bp = Blueprint("auth", __name__, url_prefix="/api/auth")
 @bp.route("/register", methods=["POST"])
 @validate(RegisterSchema())
 def register():
-    """Create a user in an existing company (employees only)."""
+    """Create an employee account using company subdomain + join code."""
     payload, status_code = auth_service.register_user(validated_data())
     return jsonify(payload), status_code
 
@@ -90,6 +90,32 @@ def change_password():
 def check_email():
     """Check whether an email is already used inside a company."""
     payload, status_code = auth_service.email_exists(validated_data())
+    return jsonify(payload), status_code
+
+
+@bp.route("/join-code", methods=["GET"])
+@jwt_required()
+@role_required(ROLE_ADMIN)
+def get_join_code():
+    """Return self-registration/join-code status for the admin's company."""
+    return jsonify(auth_service.get_join_code_status(get_current_user())), 200
+
+
+@bp.route("/join-code", methods=["POST"])
+@jwt_required()
+@role_required(ROLE_ADMIN)
+def rotate_join_code():
+    """Generate a new company join code and enable self-registration."""
+    payload, status_code = auth_service.rotate_join_code(get_current_user())
+    return jsonify(payload), status_code
+
+
+@bp.route("/join-code", methods=["DELETE"])
+@jwt_required()
+@role_required(ROLE_ADMIN)
+def disable_join_code():
+    """Disable public self-registration for the admin's company."""
+    payload, status_code = auth_service.disable_self_registration(get_current_user())
     return jsonify(payload), status_code
 
 

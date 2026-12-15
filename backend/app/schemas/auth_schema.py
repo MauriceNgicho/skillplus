@@ -16,7 +16,8 @@ def _clean_string(value):
 
 
 class RegisterSchema(Schema):
-    company_id = fields.Integer(required=True)
+    subdomain = fields.String(required=True, validate=Length(min=1, max=50))
+    join_code = fields.String(allow_none=True, load_default=None)
     email = fields.Email(required=True)
     password = fields.String(
         required=True,
@@ -29,11 +30,13 @@ class RegisterSchema(Schema):
     @pre_load
     def normalize(self, data, **_kwargs):
         data = dict(data or {})
-        for field in ("email", "first_name", "last_name"):
+        for field in ("email", "first_name", "last_name", "subdomain", "join_code"):
             if field in data:
                 data[field] = _clean_string(data[field])
         if isinstance(data.get("email"), str):
             data["email"] = data["email"].lower()
+        if isinstance(data.get("subdomain"), str):
+            data["subdomain"] = data["subdomain"].lower()
         return data
 
 
@@ -101,7 +104,7 @@ class ChangePasswordSchema(Schema):
 
 class CheckEmailSchema(Schema):
     email = fields.Email(required=True)
-    company_id = fields.Integer(required=True)
+    subdomain = fields.String(required=True, validate=Length(min=1, max=50))
 
     @pre_load
     def normalize(self, data, **_kwargs):
@@ -109,6 +112,9 @@ class CheckEmailSchema(Schema):
         email = _clean_string(data.get("email"))
         if email is not None:
             data["email"] = email.lower()
+        subdomain = _clean_string(data.get("subdomain"))
+        if subdomain is not None:
+            data["subdomain"] = subdomain.lower()
         return data
 
 

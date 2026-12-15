@@ -146,23 +146,23 @@ function ManageLessons() {
         description: formData.description.trim(),
       };
 
-      let createdOrUpdatedLesson;
+      let lessonId;
 
       if (editingLesson) {
         // Update existing lesson
-        createdOrUpdatedLesson = await lessonsAPI.updateLesson(editingLesson.id, lessonData);
+        const result = await lessonsAPI.updateLesson(editingLesson.id, lessonData);
+        lessonId = result.lesson?.id ?? editingLesson.id;
         showToast('Lesson updated successfully!', 'success');
       } else {
         // Create new lesson
         const result = await lessonsAPI.createLesson(courseId, lessonData);
-        createdOrUpdatedLesson = result.lesson;
+        lessonId = result.lesson?.id;
         showToast('Lesson created successfully!', 'success');
       }
 
       // Upload file if selected
-      if (selectedFile && createdOrUpdatedLesson) {
+      if (selectedFile && lessonId) {
         try {
-          const lessonId = createdOrUpdatedLesson.id;
           await lessonsAPI.uploadLessonFile(lessonId, selectedFile);
           showToast('File uploaded successfully!', 'success');
         } catch (uploadErr) {

@@ -82,7 +82,7 @@ function Navbar() {
 
           {/* User Menu - Desktop */}
           <div className="hidden md:flex items-center space-x-4">
-            <div className="relative">
+            <div className="relative" ref={dropdownRef}>
               <button
                 onClick={() => setProfileDropdownOpen(!profileDropdownOpen)}
                 className="flex items-center space-x-3 px-3 py-2 rounded-lg hover:bg-gray-100 transition"
@@ -132,9 +132,9 @@ function Navbar() {
                   </button>
                   
                   <button
-                    onClick={() => {
+                    onClick={async () => {
                       setProfileDropdownOpen(false);
-                      logout();
+                      await logout();
                       navigate('/login');
                     }}
                     className="w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-red-50 transition"
@@ -205,8 +205,8 @@ function Navbar() {
               </div>
               
               <button
-                onClick={() => {
-                  logout();
+                onClick={async () => {
+                  await logout();
                   navigate('/login');
                   setMobileMenuOpen(false);
                 }}

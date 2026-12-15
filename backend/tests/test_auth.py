@@ -12,7 +12,7 @@ class TestRegistration:
         """Test successful user registration."""
         # Arrange
         data = {
-            'company_id': company.id,
+            'subdomain': company.subdomain,
             'email': 'newuser@testco.com',
             'password': 'password123',
             'first_name': 'New',
@@ -37,7 +37,7 @@ class TestRegistration:
     def test_register_duplicate_email(self, client, company, employee_user):
         """Test registration with duplicate email fails."""
         data = {
-            'company_id': company.id,
+            'subdomain': company.subdomain,
             'email': 'employee@testco.com',  # Already exists
             'password': 'password123',
             'first_name': 'Duplicate',
@@ -54,7 +54,7 @@ class TestRegistration:
         """Test registration with missing fields fails."""
         # Missing email
         data = {
-            'company_id': company.id,
+            'subdomain': company.subdomain,
             'password': 'password123',
             'first_name': 'Test',
             'last_name': 'User'
@@ -66,7 +66,7 @@ class TestRegistration:
     def test_register_weak_password(self, client, company):
         """Test registration with weak password fails."""
         data = {
-            'company_id': company.id,
+            'subdomain': company.subdomain,
             'email': 'test@testco.com',
             'password': 'weak',  # Less than 8 characters
             'first_name': 'Test',
@@ -81,7 +81,7 @@ class TestRegistration:
     def test_register_invalid_company(self, client):
         """Test registration with non-existent company fails."""
         data = {
-            'company_id': 99999,
+            'subdomain': 'missing-company',
             'email': 'test@test.com',
             'password': 'password123',
             'first_name': 'Test',
@@ -96,7 +96,7 @@ class TestRegistration:
     def test_register_invalid_role(self, client, company):
         """Test registration with invalid role fails."""
         data = {
-            'company_id': company.id,
+            'subdomain': company.subdomain,
             'email': 'test@testco.com',
             'password': 'password123',
             'first_name': 'Test',
@@ -241,7 +241,7 @@ class TestRegistrationRoleRestriction:
     @pytest.mark.parametrize('role', ['manager', 'admin'])
     def test_register_privileged_role_is_forbidden(self, client, company, role):
         response = client.post('/api/auth/register', json={
-            'company_id': company.id,
+            'subdomain': company.subdomain,
             'email': f'{role}@testco.com',
             'password': 'password123',
             'first_name': role.title(),
@@ -300,21 +300,32 @@ class TestCheckEmail:
 
     def test_existing_email(self, client, company, employee_user):
         response = client.post('/api/auth/check-email', json={
-            'company_id': company.id,
+            'subdomain': company.subdomain,
             'email': employee_user.email,
         })
 
         assert response.status_code == 200
         assert response.json['exists'] is True
+        assert response.json['company_found'] is True
 
     def test_email_in_another_company_is_available(self, client, another_company, employee_user):
         response = client.post('/api/auth/check-email', json={
-            'company_id': another_company.id,
+            'subdomain': another_company.subdomain,
             'email': employee_user.email,
         })
 
         assert response.status_code == 200
         assert response.json['exists'] is False
+
+    def test_unknown_subdomain_reports_not_found(self, client):
+        response = client.post('/api/auth/check-email', json={
+            'subdomain': 'missing',
+            'email': 'nobody@example.com',
+        })
+
+        assert response.status_code == 200
+        assert response.json['exists'] is False
+        assert response.json['company_found'] is False
 
 
 @pytest.mark.auth
@@ -439,6 +450,105 @@ class TestTokenRevocation:
 
         assert me.status_code == 200
         assert me.json['email'] == employee_user.email
+
+
+@pytest.mark.auth
+class TestJoinCodeRegistration:
+    """Subdomain + join code protects public employee self-registration."""
+
+    def _register_payload(self, company, **overrides):
+        data = {
+            'subdomain': company.subdomain,
+            'email': 'joiner@testco.com',
+            'password': 'password123',
+            'first_name': 'Join',
+            'last_name': 'Er',
+        }
+        data.update(overrides)
+        return data
+
+    def test_admin_can_rotate_join_code(self, client, admin_token, company):
+        response = client.post('/api/auth/join-code', headers={
+            'Authorization': f'Bearer {admin_token}'
+        })
+
+        assert response.status_code == 200
+        assert response.json['self_registration_enabled'] is True
+        assert response.json['join_code']
+        assert len(response.json['join_code']) >= 10
+
+        status = client.get('/api/auth/join-code', headers={
+            'Authorization': f'Bearer {admin_token}'
+        })
+        assert status.status_code == 200
+        assert status.json['has_join_code'] is True
+        assert status.json['self_registration_enabled'] is True
+        assert 'join_code' not in status.json
+
+    def test_register_requires_join_code_when_configured(self, client, admin_token, company):
+        client.post('/api/auth/join-code', headers={'Authorization': f'Bearer {admin_token}'})
+
+        response = client.post('/api/auth/register', json=self._register_payload(company))
+
+        assert response.status_code == 400
+        assert 'join code' in response.json['error'].lower()
+
+    def test_register_rejects_wrong_join_code(self, client, admin_token, company):
+        client.post('/api/auth/join-code', headers={'Authorization': f'Bearer {admin_token}'})
+
+        response = client.post('/api/auth/register', json=self._register_payload(
+            company, join_code='WRONG-CODE-123'
+        ))
+
+        assert response.status_code == 403
+        assert 'invalid' in response.json['error'].lower()
+
+    def test_register_accepts_correct_join_code(self, client, admin_token, company):
+        rotate = client.post('/api/auth/join-code', headers={'Authorization': f'Bearer {admin_token}'})
+        join_code = rotate.json['join_code']
+
+        response = client.post('/api/auth/register', json=self._register_payload(
+            company, join_code=join_code
+        ))
+
+        assert response.status_code == 201
+        assert response.json['user']['email'] == 'joiner@testco.com'
+        assert response.json['user']['company_id'] == company.id
+
+    def test_disable_self_registration_blocks_signup(self, client, admin_token, company):
+        rotate = client.post('/api/auth/join-code', headers={'Authorization': f'Bearer {admin_token}'})
+        join_code = rotate.json['join_code']
+
+        disable = client.delete('/api/auth/join-code', headers={'Authorization': f'Bearer {admin_token}'})
+        assert disable.status_code == 200
+        assert disable.json['self_registration_enabled'] is False
+
+        response = client.post('/api/auth/register', json=self._register_payload(
+            company, join_code=join_code
+        ))
+
+        assert response.status_code == 403
+        assert 'disabled' in response.json['error'].lower()
+
+    def test_manager_cannot_manage_join_code(self, client, manager_token):
+        response = client.post('/api/auth/join-code', headers={'Authorization': f'Bearer {manager_token}'})
+        assert response.status_code == 403
+
+    def test_rotate_replaces_old_code(self, client, admin_token, company):
+        first = client.post('/api/auth/join-code', headers={'Authorization': f'Bearer {admin_token}'}).json['join_code']
+        second = client.post('/api/auth/join-code', headers={'Authorization': f'Bearer {admin_token}'}).json['join_code']
+
+        assert first != second
+
+        old = client.post('/api/auth/register', json=self._register_payload(
+            company, join_code=first, email='old@testco.com'
+        ))
+        assert old.status_code == 403
+
+        new = client.post('/api/auth/register', json=self._register_payload(
+            company, join_code=second, email='new@testco.com'
+        ))
+        assert new.status_code == 201
 
 
 @pytest.mark.auth

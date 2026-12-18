@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import { useToast } from '../../context/ToastContext';
 
@@ -10,8 +10,12 @@ function Login() {
   const [loading, setLoading] = useState(false);
   const { showToast } = useToast();
 
-  const { login } = useAuth();
+  const { login, user } = useAuth();
   const navigate = useNavigate();
+
+  if (user) {
+    return <Navigate to={user.role === 'employee' ? '/dashboard' : '/manager/dashboard'} replace />;
+  }
 
   const handleSubmit = async (e) => {
     e.preventDefault();  // prevent page refresh
@@ -39,8 +43,10 @@ function Login() {
     <div className="min-h-screen bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center p-4">
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md p-8">
         <div className="text-center mb-8">
-          <h1 className="text-4xl font-bold text-gray-800 mb-2">SkillPlus</h1>
-          <p className="text-gray-600">Sign in to your account</p>
+          <Link to="/" className="inline-block text-4xl font-bold text-gray-800 mb-2">
+            SkillPlus
+          </Link>
+          <p className="text-gray-600">Log in to your account</p>
         </div>
 
         {error && (
@@ -88,6 +94,13 @@ function Login() {
             {loading ? 'Signing in...' : 'Sign In'}
           </button>
         </form>
+
+        <p className="mt-6 text-center text-sm text-gray-600">
+          New to SkillPlus?{' '}
+          <Link to="/register" className="text-blue-600 font-semibold hover:text-blue-700">
+            Create an account
+          </Link>
+        </p>
 
         <div className="mt-6 p-4 bg-gray-50 rounded-lg">
           <p className="text-xs text-gray-600 text-center">

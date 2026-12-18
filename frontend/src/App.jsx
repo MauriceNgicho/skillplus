@@ -1,8 +1,10 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
 import ProtectedRoute from './components/common/ProtectedRoute';
+import Landing from './pages/Landing';
 import Login from './pages/auth/Login';
+import Register from './pages/auth/Register';
 import Dashboard from './pages/student/Dashboard';
 import CourseCatalog from './pages/student/CourseCatalog';
 import CourseDetail from './pages/student/CourseDetail';
@@ -20,8 +22,10 @@ function App() {
         <ToastProvider>
         <Routes>
           {/* Public Routes */}
+          <Route path="/" element={<Landing />} />
           <Route path="/login" element={<Login />} />
-          
+          <Route path="/register" element={<Register />} />
+
           {/* Protected Routes */}
           <Route
             path="/dashboard"
@@ -105,8 +109,8 @@ function App() {
           />
 
 
-          {/* Default redirect */}
-          <Route path="/" element={<Navigate to="/courses" replace />} />
+          {/* Fallback */}
+          <Route path="*" element={<Landing />} />
         </Routes>
         </ToastProvider>
       </AuthProvider>

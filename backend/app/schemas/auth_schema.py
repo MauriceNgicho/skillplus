@@ -16,6 +16,8 @@ def _clean_string(value):
 
 
 class RegisterSchema(Schema):
+    """Public employee self-registration is disabled."""
+
     subdomain = fields.String(required=True, validate=Length(min=1, max=50))
     join_code = fields.String(allow_none=True, load_default=None)
     email = fields.Email(required=True)
@@ -40,13 +42,51 @@ class RegisterSchema(Schema):
         return data
 
 
+class RegisterCompanySchema(Schema):
+    """Public company signup: creates a tenant and its first admin."""
+
+    company_name = fields.String(required=True, validate=Length(min=1, max=120))
+    subdomain = fields.String(required=True, validate=Length(min=1, max=50))
+    admin_email = fields.Email(required=True)
+    admin_password = fields.String(
+        required=True,
+        validate=Length(min=MIN_PASSWORD_LENGTH, max=128),
+    )
+    admin_first_name = fields.String(required=True, validate=Length(min=1, max=50))
+    admin_last_name = fields.String(required=True, validate=Length(min=1, max=50))
+
+    @pre_load
+    def normalize(self, data, **_kwargs):
+        data = dict(data or {})
+        for field in (
+            "company_name",
+            "subdomain",
+            "admin_email",
+            "admin_first_name",
+            "admin_last_name",
+        ):
+            if field in data:
+                data[field] = _clean_string(data[field])
+        if isinstance(data.get("admin_email"), str):
+            data["admin_email"] = data["admin_email"].lower()
+        if isinstance(data.get("subdomain"), str):
+            data["subdomain"] = data["subdomain"].lower()
+        return data
+
+
 class AdminCreateUserSchema(Schema):
-    """Payload for the admin-only user creation endpoint."""
+    """Payload for the admin-only user creation endpoint.
+
+    Admin-created users receive a server-generated temporary password and must
+    change it on first login.
+    """
 
     company_id = fields.Integer(required=True, validate=Range(min=1))
     email = fields.Email(required=True)
+    # Optional; when omitted the server generates a temporary password.
     password = fields.String(
-        required=True,
+        load_default=None,
+        allow_none=True,
         validate=Length(min=MIN_PASSWORD_LENGTH, max=128),
     )
     first_name = fields.String(required=True, validate=Length(min=1, max=50))
@@ -123,5 +163,6 @@ __all__ = [
     "ChangePasswordSchema",
     "CheckEmailSchema",
     "LoginSchema",
+    "RegisterCompanySchema",
     "RegisterSchema",
 ]

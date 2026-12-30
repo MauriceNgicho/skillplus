@@ -39,12 +39,15 @@ function Navbar() {
     ? [
         { name: 'Dashboard', path: '/manager/dashboard', icon: '🏠' },
         { name: 'My Courses', path: '/courses', icon: '📚' },
+        ...(user?.role === 'admin' ? [{ name: 'Users', path: '/manager/users', icon: '👥' }] : []),
       ]
     : [
         { name: 'Dashboard', path: '/dashboard', icon: '🏠' },
         { name: 'Browse Courses', path: '/courses', icon: '📚' },
         { name: 'My Courses', path: '/my-courses', icon: '🎓' },
       ];
+
+  const homePath = user?.role === 'admin' || user?.role === 'manager' ? '/manager/dashboard' : '/dashboard';
 
   return (
     <nav className="bg-white shadow-md sticky top-0 z-50">
@@ -53,7 +56,7 @@ function Navbar() {
           
           {/* Logo */}
           <div 
-            onClick={() => navigate('/dashboard')}
+            onClick={() => navigate(homePath)}
             className="flex items-center cursor-pointer group"
           >
             <div className="text-3xl mr-2 group-hover:scale-110 transition-transform">📚</div>

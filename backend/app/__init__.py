@@ -1,10 +1,11 @@
 """Flask application factory."""
 
-from flask import Flask
+from flask import Flask, request
 
 from app.config import get_config, validate_required_config
 from app.extensions import bcrypt, cors, db, jwt, migrate
 from app.utils.errors import register_error_handlers
+from app.utils.responses import error_response
 
 
 def create_app(config_name="development"):
@@ -75,6 +76,57 @@ def create_app(config_name="development"):
     app.register_blueprint(lessons_bp)
     app.register_blueprint(enrollments_bp)
     app.register_blueprint(progress_bp)
+
+    @app.before_request
+    def enforce_password_change():
+        """Block normal API access for users who must change their password."""
+        if not request.path.startswith("/api/"):
+            return None
+
+        # Public/auth endpoints that must remain reachable.
+        allowed = {
+            ("POST", "/api/auth/login"),
+            ("POST", "/api/auth/register"),
+            ("POST", "/api/auth/register-company"),
+            ("POST", "/api/auth/check-email"),
+            ("POST", "/api/auth/refresh"),
+            ("POST", "/api/auth/logout"),
+            ("GET", "/api/auth/me"),
+            ("POST", "/api/auth/change-password"),
+        }
+        if (request.method, request.path) in allowed:
+            return None
+
+        # Only enforce when a JWT is present; public endpoints have none.
+        auth_header = request.headers.get("Authorization", "")
+        if not auth_header.startswith("Bearer "):
+            return None
+
+        from flask_jwt_extended import verify_jwt_in_request
+
+        verify_jwt_in_request(optional=True)
+        # If token is missing/invalid, let the route's own @jwt_required handle it.
+        from flask_jwt_extended import get_jwt_identity
+
+        identity = get_jwt_identity()
+        if identity is None:
+            return None
+
+        from app.models.user import User
+
+        try:
+            user_id = int(identity)
+        except (TypeError, ValueError):
+            return None
+
+        user = User.query.get(user_id)
+        if user and user.must_change_password:
+            return error_response(
+                "Password change required before accessing this resource.",
+                status_code=403,
+                code="password_change_required",
+            )
+        return None
 
     # Import models so their tables are registered with SQLAlchemy/Migrate.
     with app.app_context():

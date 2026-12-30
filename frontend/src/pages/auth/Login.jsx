@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import { useToast } from '../../context/ToastContext';
+import PasswordInput from '../../components/common/PasswordInput';
 
 function Login() {
   const [email, setEmail] = useState('');
@@ -10,20 +11,31 @@ function Login() {
   const [loading, setLoading] = useState(false);
   const { showToast } = useToast();
 
-  const { login } = useAuth();
+  const { login, user } = useAuth();
   const navigate = useNavigate();
 
+  if (user) {
+    if (user.must_change_password) return <Navigate to="/change-password" replace />;
+    return <Navigate to={user.role === 'employee' ? '/dashboard' : '/manager/dashboard'} replace />;
+  }
+
   const handleSubmit = async (e) => {
-    e.preventDefault();  // prevent page refresh
+    e.preventDefault();
     setError('');
     setLoading(true);
 
     try {
-      const user = await login(email, password);  // from authcontext
-      showToast(`Welcome back, ${user.first_name}!`, 'success');
+      const data = await login(email, password);
+      const loggedInUser = data.user;
+      showToast(`Welcome back, ${loggedInUser.first_name}!`, 'success');
+
+      if (data.must_change_password || loggedInUser.must_change_password) {
+        navigate('/change-password');
+        return;
+      }
 
       // Redirect users based on role
-      if (user.role === 'admin' || user.role === 'manager') {
+      if (loggedInUser.role === 'admin' || loggedInUser.role === 'manager') {
         navigate('/manager/dashboard');
       } else {
         navigate('/dashboard');
@@ -65,20 +77,14 @@ function Login() {
             />
           </div>
 
-          <div>
-            <label htmlFor="password" className="block text-sm font-medium text-gray-700 mb-2">
-              Password
-            </label>
-            <input
-              id="password"
-              type="password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition"
-              placeholder="••••••••"
-            />
-          </div>
+          <PasswordInput
+            id="password"
+            name="password"
+            label="Password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            required
+          />
 
           <button
             type="submit"
@@ -88,6 +94,16 @@ function Login() {
             {loading ? 'Signing in...' : 'Sign In'}
           </button>
         </form>
+
+        <p className="mt-6 text-center text-sm text-gray-600">
+          New to SkillPlus?{' '}
+          <Link to="/register-company" className="text-blue-600 font-semibold hover:text-blue-700">
+            Register your company
+          </Link>
+        </p>
+        <p className="mt-2 text-center text-xs text-gray-500">
+          Employees: ask your company admin for an account.
+        </p>
 
         <div className="mt-6 p-4 bg-gray-50 rounded-lg">
           <p className="text-xs text-gray-600 text-center">

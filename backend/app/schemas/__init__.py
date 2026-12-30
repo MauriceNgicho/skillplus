@@ -5,6 +5,7 @@ from app.schemas.auth_schema import (
     ChangePasswordSchema,
     CheckEmailSchema,
     LoginSchema,
+    RegisterCompanySchema,
     RegisterSchema,
 )
 from app.schemas.course_schema import CourseCreateSchema, CourseUpdateSchema
@@ -25,6 +26,7 @@ __all__ = [
     "LessonCreateSchema",
     "LessonUpdateSchema",
     "LoginSchema",
+    "RegisterCompanySchema",
     "RegisterSchema",
     "ReorderSchema",
 ]

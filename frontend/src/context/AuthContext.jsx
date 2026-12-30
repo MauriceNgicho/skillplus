@@ -20,7 +20,7 @@ export const AuthProvider = ({ children }) => {
     const data = await authAPI.login(email, password, company);
     storeAuth(data);
     setUser(data.user);
-    return data.user;
+    return data;
   };
 
   const logout = async () => {
@@ -28,12 +28,29 @@ export const AuthProvider = ({ children }) => {
     setUser(null);
   };
 
+  const refreshUser = (nextUser) => {
+    if (nextUser) {
+      localStorage.setItem('user', JSON.stringify(nextUser));
+      setUser(nextUser);
+    }
+  };
+
+  const completePasswordChange = async (currentPassword, newPassword) => {
+    const data = await authAPI.changePassword(currentPassword, newPassword);
+    storeAuth(data);
+    setUser(data.user);
+    return data;
+  };
+
   const value = {
     user,
     login,
     logout,
+    refreshUser,
+    completePasswordChange,
     loading,
     isAuthenticated: !!user,
+    mustChangePassword: !!user?.must_change_password,
     isAdmin: user?.role === 'admin',
     isManager: user?.role === 'manager' || user?.role === 'admin',
     isEmployee: user?.role === 'employee',

@@ -3,12 +3,13 @@
 from flask import Blueprint, jsonify
 from flask_jwt_extended import get_jwt_identity, jwt_required
 
-from app.constants import ROLE_ADMIN
+from app.constants import ROLE_ADMIN, SUBSCRIPTION_PLANS
 from app.schemas import (
     AdminCreateUserSchema,
     ChangePasswordSchema,
     CheckEmailSchema,
     LoginSchema,
+    RegisterCompanySchema,
     RegisterSchema,
 )
 from app.services import auth_service
@@ -25,8 +26,29 @@ bp = Blueprint("auth", __name__, url_prefix="/api/auth")
 @bp.route("/register", methods=["POST"])
 @validate(RegisterSchema())
 def register():
-    """Create an employee account using company subdomain + join code."""
+    """Employee self-registration is disabled."""
     payload, status_code = auth_service.register_user(validated_data())
+    return jsonify(payload), status_code
+
+
+@bp.route("/plans", methods=["GET"])
+def plans():
+    """Public subscription plan catalog offered at company registration."""
+    return jsonify({
+        "currency": "USD",
+        "billing_period": "month",
+        "plans": [
+            {"key": key, **plan}
+            for key, plan in SUBSCRIPTION_PLANS.items()
+        ],
+    }), 200
+
+
+@bp.route("/register-company", methods=["POST"])
+@validate(RegisterCompanySchema())
+def register_company():
+    """Public company signup: create tenant + first admin."""
+    payload, status_code = auth_service.register_company(validated_data())
     return jsonify(payload), status_code
 
 

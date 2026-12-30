@@ -39,6 +39,31 @@ MIN_PASSWORD_LENGTH = 8
 DEFAULT_COMPANY_PLAN = "basic"
 DEFAULT_COMPANY_MAX_USERS = 20
 
+# Subscription plans offered at company registration.
+# Keep keys stable: they are stored on Company.subscription_plan.
+SUBSCRIPTION_PLANS = {
+    "basic": {
+        "name": "Starter",
+        "price_monthly_usd": 0,
+        "max_users": 20,
+        "features": ["Up to 20 team members", "Course creation", "Progress tracking", "Email support"],
+    },
+    "pro": {
+        "name": "Growth",
+        "price_monthly_usd": 29,
+        "max_users": 100,
+        "features": ["Up to 100 team members", "Everything in Starter", "Manager & admin roles", "Priority support"],
+    },
+    "business": {
+        "name": "Business",
+        "price_monthly_usd": 79,
+        "max_users": 500,
+        "features": ["Up to 500 team members", "Everything in Growth", "Advanced onboarding", "Dedicated support"],
+    },
+}
+SUBSCRIPTION_PLAN_KEYS = tuple(SUBSCRIPTION_PLANS.keys())
+
+
 __all__ = [
     "ALLOWED_EXTENSIONS",
     "CONTENT_DOCUMENT",
@@ -48,6 +73,8 @@ __all__ = [
     "CONTENT_VIDEO",
     "DEFAULT_COMPANY_MAX_USERS",
     "DEFAULT_COMPANY_PLAN",
+    "SUBSCRIPTION_PLAN_KEYS",
+    "SUBSCRIPTION_PLANS",
     "DOCUMENT_EXTENSIONS",
     "ENROLLMENT_COMPLETED",
     "ENROLLMENT_DROPPED",

@@ -22,6 +22,8 @@ class User(db.Model):
     is_active = db.Column(db.Boolean, default=True)
     # Incremented on logout so all tokens issued before logout are rejected.
     token_version = db.Column(db.Integer, default=0, nullable=False)
+    # Admin-created users must replace a temporary password before using the app.
+    must_change_password = db.Column(db.Boolean, default=False, nullable=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
@@ -55,7 +57,9 @@ class User(db.Model):
             'full_name': self.full_name,
             'role': self.role,
             'company_id': self.company_id,
+            'active_tenant_id': self.company_id,
             'is_active': self.is_active,
+            'must_change_password': bool(self.must_change_password),
             'created_at': self.created_at.isoformat() if self.created_at else None,
         }
         if include_company and self.company:

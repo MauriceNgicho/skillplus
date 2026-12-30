@@ -11,9 +11,23 @@ export const authAPI = {
     return response.data;
   },
 
-  register: async (userData) => {
-    // Expected: { subdomain, join_code?, email, password, first_name, last_name }
-    const response = await api.post('/auth/register', userData);
+  registerCompany: async (payload) => {
+    // { company_name, subdomain, admin_email, admin_password, admin_first_name, admin_last_name }
+    const response = await api.post('/auth/register-company', payload);
+    return response.data;
+  },
+
+  createUser: async (payload) => {
+    // Admin-only: { company_id, email, password?, first_name, last_name, role }
+    const response = await api.post('/auth/users', payload);
+    return response.data;
+  },
+
+  changePassword: async (currentPassword, newPassword) => {
+    const response = await api.post('/auth/change-password', {
+      current_password: currentPassword,
+      new_password: newPassword,
+    });
     return response.data;
   },
 

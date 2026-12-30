@@ -400,6 +400,59 @@ class TestCompanyRegistration:
         })
         assert response.status_code == 400
 
+    def test_register_company_with_selected_plan(self, client):
+        response = client.post('/api/auth/register-company', json={
+            'company_name': 'Growth Co',
+            'subdomain': 'growthco',
+            'admin_email': 'owner@growthco.com',
+            'admin_password': 'password123',
+            'admin_first_name': 'Growth',
+            'admin_last_name': 'Owner',
+            'subscription_plan': 'pro',
+        })
+
+        assert response.status_code == 201
+        assert response.json['company']['subscription_plan'] == 'pro'
+        assert response.json['company']['max_users'] == 100
+
+    def test_register_company_defaults_to_basic_plan(self, client):
+        response = client.post('/api/auth/register-company', json={
+            'company_name': 'Starter Co',
+            'subdomain': 'starterco',
+            'admin_email': 'owner@starterco.com',
+            'admin_password': 'password123',
+            'admin_first_name': 'Starter',
+            'admin_last_name': 'Owner',
+        })
+
+        assert response.status_code == 201
+        assert response.json['company']['subscription_plan'] == 'basic'
+        assert response.json['company']['max_users'] == 20
+
+    def test_register_company_rejects_invalid_plan(self, client):
+        response = client.post('/api/auth/register-company', json={
+            'company_name': 'Invalid Co',
+            'subdomain': 'invalidco',
+            'admin_email': 'owner@invalidco.com',
+            'admin_password': 'password123',
+            'admin_first_name': 'Invalid',
+            'admin_last_name': 'Owner',
+            'subscription_plan': 'gold',
+        })
+
+        assert response.status_code == 400
+        assert 'subscription_plan' in response.json['error'].lower()
+
+    def test_plans_endpoint_is_public(self, client):
+        response = client.get('/api/auth/plans')
+
+        assert response.status_code == 200
+        assert response.json['currency'] == 'USD'
+        assert response.json['billing_period'] == 'month'
+        keys = [plan['key'] for plan in response.json['plans']]
+        assert keys == ['basic', 'pro', 'business']
+        assert all(plan['price_monthly_usd'] >= 0 for plan in response.json['plans'])
+
 
 @pytest.mark.auth
 class TestAdminUserCreation:

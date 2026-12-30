@@ -6,7 +6,7 @@ from datetime import datetime
 from flask_jwt_extended import create_access_token, create_refresh_token
 from sqlalchemy import func
 
-from app.constants import ROLE_ADMIN, ROLE_EMPLOYEE
+from app.constants import ROLE_ADMIN, ROLE_EMPLOYEE, SUBSCRIPTION_PLANS, DEFAULT_COMPANY_PLAN
 from app.extensions import bcrypt, db
 from app.models.company import Company
 from app.models.user import User
@@ -106,11 +106,16 @@ def register_company(data):
     if existing:
         raise ApiError("A company with this subdomain already exists", status_code=400)
 
+    plan_key = (data.get("subscription_plan") or DEFAULT_COMPANY_PLAN).lower()
+    plan = SUBSCRIPTION_PLANS.get(plan_key, SUBSCRIPTION_PLANS[DEFAULT_COMPANY_PLAN])
+
     company = Company(
         name=data["company_name"],
         subdomain=data["subdomain"].lower(),
         is_active=True,
         self_registration_enabled=False,
+        subscription_plan=plan_key,
+        max_users=plan["max_users"],
     )
     db.session.add(company)
     db.session.flush()

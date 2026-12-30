@@ -4,7 +4,7 @@ from marshmallow import Schema, fields, pre_load, validates_schema
 from marshmallow.validate import Length, OneOf, Range
 from marshmallow.exceptions import ValidationError
 
-from app.constants import MIN_PASSWORD_LENGTH, ROLES
+from app.constants import MIN_PASSWORD_LENGTH, ROLES, SUBSCRIPTION_PLAN_KEYS
 
 
 def _clean_string(value):
@@ -54,6 +54,10 @@ class RegisterCompanySchema(Schema):
     )
     admin_first_name = fields.String(required=True, validate=Length(min=1, max=50))
     admin_last_name = fields.String(required=True, validate=Length(min=1, max=50))
+    subscription_plan = fields.String(
+        load_default="basic",
+        validate=OneOf(SUBSCRIPTION_PLAN_KEYS),
+    )
 
     @pre_load
     def normalize(self, data, **_kwargs):
@@ -64,6 +68,7 @@ class RegisterCompanySchema(Schema):
             "admin_email",
             "admin_first_name",
             "admin_last_name",
+            "subscription_plan",
         ):
             if field in data:
                 data[field] = _clean_string(data[field])
@@ -71,6 +76,8 @@ class RegisterCompanySchema(Schema):
             data["admin_email"] = data["admin_email"].lower()
         if isinstance(data.get("subdomain"), str):
             data["subdomain"] = data["subdomain"].lower()
+        if isinstance(data.get("subscription_plan"), str):
+            data["subscription_plan"] = data["subscription_plan"].lower()
         return data
 
 

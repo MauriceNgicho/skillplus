@@ -6,7 +6,7 @@ from datetime import datetime
 from flask_jwt_extended import create_access_token, create_refresh_token
 from sqlalchemy import func
 
-from app.constants import ROLE_EMPLOYEE
+from app.constants import ROLE_ADMIN, ROLE_EMPLOYEE
 from app.extensions import bcrypt, db
 from app.models.company import Company
 from app.models.user import User
@@ -57,8 +57,21 @@ def _join_code_matches(company, join_code):
     return bcrypt.check_password_hash(company.join_code_hash, join_code)
 
 
-def _create_user(data, company):
-    """Shared creation steps for public and admin-created users."""
+def _generate_temp_password():
+    """Generate a random temporary password shown once to the admin."""
+    return secrets.token_urlsafe(12)
+
+
+def _issue_tokens(user):
+    identity = str(user.id)
+    claims = {"token_version": user.token_version or 0}
+    return {
+        "access_token": create_access_token(identity=identity, additional_claims=claims),
+        "refresh_token": create_refresh_token(identity=identity, additional_claims=claims),
+    }
+
+
+def _ensure_company_can_add_user(company):
     active_user_count = User.query.filter_by(
         company_id=company.id, is_active=True
     ).count()
@@ -68,57 +81,88 @@ def _create_user(data, company):
             status_code=403,
         )
 
-    if User.query.filter_by(company_id=company.id, email=data["email"]).first():
+
+def _ensure_email_available(company_id, email):
+    if User.query.filter_by(company_id=company_id, email=email).first():
         raise ApiError(
             "User with this email already exists in the company", status_code=400
         )
 
+
+def register_user(_data):
+    """Public employee self-registration is disabled."""
+    raise ApiError(
+        "Employee self-registration is disabled. Ask your company admin to create your account.",
+        status_code=403,
+        code="self_registration_disabled",
+    )
+
+
+def register_company(data):
+    """Public signup: create a new tenant and its first admin user."""
+    existing = Company.query.filter(
+        func.lower(Company.subdomain) == data["subdomain"].lower()
+    ).first()
+    if existing:
+        raise ApiError("A company with this subdomain already exists", status_code=400)
+
+    company = Company(
+        name=data["company_name"],
+        subdomain=data["subdomain"].lower(),
+        is_active=True,
+        self_registration_enabled=False,
+    )
+    db.session.add(company)
+    db.session.flush()
+
+    admin = User(
+        company_id=company.id,
+        email=data["admin_email"],
+        first_name=data["admin_first_name"],
+        last_name=data["admin_last_name"],
+        role=ROLE_ADMIN,
+        must_change_password=False,
+    )
+    admin.set_password(data["admin_password"])
+    db.session.add(admin)
+    db.session.commit()
+
+    tokens = _issue_tokens(admin)
+    return {
+        "message": "Company created successfully",
+        "company": company.to_dict(),
+        "user": admin.to_dict(include_company=True),
+        "active_tenant_id": company.id,
+        "must_change_password": False,
+        **tokens,
+    }, 201
+
+
+def admin_create_user(data, requesting_user):
+    """Create a user in the admin's company with a temporary password."""
+    company = _company_by_id_for_admin(data, requesting_user)
+    _ensure_company_can_add_user(company)
+    _ensure_email_available(company.id, data["email"])
+
+    temp_password = data.get("password") or _generate_temp_password()
     user = User(
         company_id=company.id,
         email=data["email"],
         first_name=data["first_name"],
         last_name=data["last_name"],
         role=data["role"],
+        must_change_password=True,
     )
-    user.set_password(data["password"])
+    user.set_password(temp_password)
     db.session.add(user)
     db.session.commit()
 
     return {
-        "message": "User created successfully",
+        "message": "User created successfully. Share the temporary password securely.",
         "user": user.to_dict(include_company=True),
+        "temporary_password": temp_password,
+        "must_change_password": True,
     }, 201
-
-
-def register_user(data):
-    """Create a new employee account using a company subdomain + join code."""
-    if data["role"] != ROLE_EMPLOYEE:
-        raise ApiError(
-            "Only employees can self-register", status_code=403, code="forbidden"
-        )
-
-    company = _company_by_subdomain(data["subdomain"])
-    if not company.self_registration_enabled:
-        raise ApiError(
-            "Self-registration is disabled for this company. Contact an administrator.",
-            status_code=403,
-        )
-
-    # When a join code is configured, it is required. When none is configured,
-    # open self-registration remains allowed for backward compatibility.
-    if company.join_code_hash:
-        if not data.get("join_code"):
-            raise ApiError("A company join code is required", status_code=400)
-        if not _join_code_matches(company, data["join_code"]):
-            raise ApiError("Invalid company join code", status_code=403)
-
-    return _create_user(data, company)
-
-
-def admin_create_user(data, requesting_user):
-    """Create any role in the admin's own company."""
-    company = _company_by_id_for_admin(data, requesting_user)
-    return _create_user(data, company)
 
 
 def get_join_code_status(user):
@@ -208,13 +252,13 @@ def authenticate_user(data):
     if not user.company.is_active:
         raise ApiError("Company account is inactive", status_code=403)
 
-    # JWT 'sub' must be a string; user_lookup_callback casts it back to int.
-    identity = str(user.id)
-    claims = {"token_version": user.token_version or 0}
+    tokens = _issue_tokens(user)
     return {
-        "access_token": create_access_token(identity=identity, additional_claims=claims),
-        "refresh_token": create_refresh_token(identity=identity, additional_claims=claims),
+        **tokens,
         "user": user.to_dict(include_company=True),
+        "active_tenant_id": user.company_id,
+        "role": user.role,
+        "must_change_password": bool(user.must_change_password),
     }, 200
 
 
@@ -264,8 +308,20 @@ def change_password(user, data):
         raise ApiError("Current password is incorrect", status_code=401)
 
     user.set_password(data["new_password"])
+    user.must_change_password = False
+    # Rotate token version so old tokens (including the current one) are invalid.
+    user.token_version = (user.token_version or 0) + 1
     db.session.commit()
-    return {"message": "Password changed successfully"}, 200
+
+    tokens = _issue_tokens(user)
+    return {
+        "message": "Password changed successfully",
+        "user": user.to_dict(include_company=True),
+        "active_tenant_id": user.company_id,
+        "role": user.role,
+        "must_change_password": False,
+        **tokens,
+    }, 200
 
 
 def email_exists(data):
@@ -293,6 +349,7 @@ __all__ = [
     "get_join_code_status",
     "get_user_profile",
     "refresh_access_token",
+    "register_company",
     "register_user",
     "revoke_user_tokens",
     "rotate_join_code",

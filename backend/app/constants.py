@@ -44,7 +44,7 @@ DEFAULT_COMPANY_MAX_USERS = 20
 SUBSCRIPTION_PLANS = {
     "basic": {
         "name": "Starter",
-        "price_monthly_usd": 0,
+        "price_monthly_usd": 9,
         "max_users": 20,
         "features": ["Up to 20 team members", "Course creation", "Progress tracking", "Email support"],
     },

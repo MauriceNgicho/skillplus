@@ -104,14 +104,6 @@ function Login() {
         <p className="mt-2 text-center text-xs text-gray-500">
           Employees: ask your company admin for an account.
         </p>
-
-        <div className="mt-6 p-4 bg-gray-50 rounded-lg">
-          <p className="text-xs text-gray-600 text-center">
-            <strong>Test Credentials:</strong><br />
-            Employee: employee@testco.com / employee123<br />
-            Manager: manager@testco.com / manager123
-          </p>
-        </div>
       </div>
     </div>
   );

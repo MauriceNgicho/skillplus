@@ -451,7 +451,8 @@ class TestCompanyRegistration:
         assert response.json['billing_period'] == 'month'
         keys = [plan['key'] for plan in response.json['plans']]
         assert keys == ['basic', 'pro', 'business']
-        assert all(plan['price_monthly_usd'] >= 0 for plan in response.json['plans'])
+        assert all(plan['price_monthly_usd'] > 0 for plan in response.json['plans'])
+        assert response.json['plans'][0]['price_monthly_usd'] == 9
 
 
 @pytest.mark.auth

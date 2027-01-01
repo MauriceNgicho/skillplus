@@ -7,7 +7,7 @@ export const PLANS = [
   {
     key: 'basic',
     name: 'Starter',
-    priceMonthlyUsd: 0,
+    priceMonthlyUsd: 9,
     maxUsers: 20,
     tagline: 'For small teams getting started',
     features: [
@@ -51,5 +51,4 @@ export const DEFAULT_PLAN_KEY = 'basic';
 export const getPlan = (key) =>
   PLANS.find((plan) => plan.key === key) || PLANS[0];
 
-export const formatPlanPrice = (plan) =>
-  plan.priceMonthlyUsd === 0 ? 'Free' : `$${plan.priceMonthlyUsd}`;
+export const formatPlanPrice = (plan) => `$${plan.priceMonthlyUsd}`;

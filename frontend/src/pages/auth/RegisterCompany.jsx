@@ -123,9 +123,7 @@ function RegisterCompany() {
                     </div>
                     <p className="mt-2 text-xl font-bold text-blue-700">
                       {formatPlanPrice(plan)}
-                      {plan.priceMonthlyUsd > 0 && (
-                        <span className="text-xs font-normal text-gray-500">/{BILLING_PERIOD}</span>
-                      )}
+                      <span className="text-xs font-normal text-gray-500">/{BILLING_PERIOD}</span>
                     </p>
                     <p className="mt-1 text-xs text-gray-500">Up to {plan.maxUsers} users</p>
                   </label>

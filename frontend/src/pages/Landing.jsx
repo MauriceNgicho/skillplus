@@ -267,11 +267,9 @@ function Landing() {
 
               <div className="mt-6 flex items-baseline gap-1">
                 <span className="text-4xl font-bold tracking-tight">{formatPlanPrice(plan)}</span>
-                {plan.priceMonthlyUsd > 0 && (
-                  <span className={`text-sm ${plan.popular ? 'text-blue-100' : 'text-gray-500'}`}>
-                    /{BILLING_PERIOD}
-                  </span>
-                )}
+                <span className={`text-sm ${plan.popular ? 'text-blue-100' : 'text-gray-500'}`}>
+                  /{BILLING_PERIOD}
+                </span>
               </div>
               <p className={`text-sm mt-2 ${plan.popular ? 'text-blue-100' : 'text-gray-600'}`}>
                 Up to {plan.maxUsers} team members
